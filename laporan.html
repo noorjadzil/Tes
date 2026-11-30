@@ -524,14 +524,29 @@ let modeHapusAktif = false;
 let selectedHapus = new Set();
 
 // =================== FORMAT ===================
-function formatTanggal(waktu){
-let date = new Date(waktu);
+// Tanggal laporan harus mengikuti tanggal yang dipilih saat input.
+// Untuk data lama yang belum memiliki field "tanggal", gunakan tanggal dari "waktu".
+function ambilTanggalLaporan(data){
+  if(data && /^\d{4}-\d{2}-\d{2}$/.test(String(data.tanggal || ""))){
+    const dariInput = new Date(String(data.tanggal) + "T00:00:00");
+    if(!isNaN(dariInput)) return dariInput;
+  }
+  if(data && data.waktu){
+    const dariWaktu = new Date(data.waktu);
+    if(!isNaN(dariWaktu)) return dariWaktu;
+  }
+  return null;
+}
 
-let hari = date.toLocaleDateString("id-ID",{weekday:"long"});
-let tanggal = date.toLocaleDateString("id-ID",{day:"numeric", month:"long", year:"numeric"});
-let jam = date.toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"});
-
-return `${hari}, ${tanggal} - ${jam}`;
+function formatTanggalData(data){
+  const date = ambilTanggalLaporan(data);
+  if(!date) return "-";
+  const hari = date.toLocaleDateString("id-ID",{weekday:"long"});
+  const tanggal = date.toLocaleDateString("id-ID",{day:"numeric", month:"long", year:"numeric"});
+  const jam = data && data.waktu
+    ? new Date(data.waktu).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"})
+    : "";
+  return jam ? `${hari}, ${tanggal} - ${jam}` : `${hari}, ${tanggal}`;
 }
 
 function formatTanggalHari(waktu){
@@ -549,7 +564,7 @@ function loadLaporan(){
 let list=document.getElementById("listLaporan");
 list.innerHTML="Loading...";
 
-db.ref("jajan").once("value",snap=>{
+db.ref("jajan").limitToLast(50).once("value",snap=>{
 
 list.innerHTML="";
 
@@ -629,7 +644,7 @@ ${d.riwayatEdit ? '<span style="color:red;font-size:12px"> (edited)</span>' : ''
 </div>
 
 <div class="laporan-tanggal" id="tgl-${d.key}">
-${formatTanggal(d.waktu)}
+${formatTanggalData(d)}
 </div>
 
 <div class="laporan-items" id="items-${d.key}">
@@ -668,10 +683,8 @@ function angka(v){
 }
 
 function tambahKeGrup(grup, d, hargaMap){
-  if(!d.waktu) return;
-
-  let dateObj = new Date(d.waktu);
-  if(isNaN(dateObj)) return;
+  let dateObj = ambilTanggalLaporan(d);
+  if(!dateObj) return;
 
   let key = dateObj.toLocaleDateString("id-ID", {year:"numeric", month:"2-digit", day:"2-digit"});
   let label = formatTanggalHari(dateObj);
@@ -794,9 +807,8 @@ function susunDataRekapKhusus(dataBulan, hargaMap){
   let laporan = {};
 
   dataBulan.forEach(d=>{
-    if(!d.waktu) return;
-    let dateObj = new Date(d.waktu);
-    if(isNaN(dateObj)) return;
+    let dateObj = ambilTanggalLaporan(d);
+    if(!dateObj) return;
 
     let tanggalKey = dateObj.toLocaleDateString("id-ID", {year:"numeric", month:"2-digit", day:"2-digit"});
     let tanggalLabel = formatTanggalHari(dateObj);
@@ -1032,10 +1044,8 @@ let grup={};
 
 data.forEach(d=>{
 
-if(!d.waktu) return;
-
-let dateObj = new Date(d.waktu);
-if(isNaN(dateObj)) return;
+let dateObj = ambilTanggalLaporan(d);
+if(!dateObj) return;
 
 let key = dateObj.toLocaleDateString("id-ID", {
   year: "numeric",
@@ -1148,7 +1158,7 @@ function loadRekapBulanan(){
       return;
     }
 
-    let semuaData = Object.values(snap.val()).filter(d => d && d.waktu && !isNaN(new Date(d.waktu)));
+    let semuaData = Object.values(snap.val()).filter(d => d && ambilTanggalLaporan(d));
 
     if(!semuaData.length){
       container.innerHTML = "Belum ada data";
@@ -1160,13 +1170,13 @@ function loadRekapBulanan(){
     let tahunAktif = String(now.getFullYear());
 
     // Kalau bulan sekarang belum ada data, otomatis pilih bulan data terbaru
-    let sortedData = [...semuaData].sort((a,b)=> new Date(b.waktu) - new Date(a.waktu));
+    let sortedData = [...semuaData].sort((a,b)=> ambilTanggalLaporan(b) - ambilTanggalLaporan(a));
     let adaBulanIni = semuaData.some(d=>{
-      let x = new Date(d.waktu);
+      let x = ambilTanggalLaporan(d);
       return String(x.getMonth()+1).padStart(2,"0") === bulanAktif && String(x.getFullYear()) === tahunAktif;
     });
     if(!adaBulanIni){
-      let latest = new Date(sortedData[0].waktu);
+      let latest = ambilTanggalLaporan(sortedData[0]);
       bulanAktif = String(latest.getMonth()+1).padStart(2,"0");
       tahunAktif = String(latest.getFullYear());
     }
@@ -1180,11 +1190,11 @@ function renderRekapBulanan(semuaData, hargaMap, bulanAktif, tahunAktif){
 
   let namaBulan = ["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
   let tahunSet = new Set();
-  semuaData.forEach(d=> tahunSet.add(String(new Date(d.waktu).getFullYear())));
+  semuaData.forEach(d=> tahunSet.add(String(ambilTanggalLaporan(d).getFullYear())));
   let tahunList = Array.from(tahunSet).sort((a,b)=>Number(b)-Number(a));
 
   let dataBulan = semuaData.filter(d=>{
-    let x = new Date(d.waktu);
+    let x = ambilTanggalLaporan(d);
     return String(x.getMonth()+1).padStart(2,"0") === bulanAktif && String(x.getFullYear()) === tahunAktif;
   });
 
@@ -1974,7 +1984,9 @@ let mode = itemMode(d.items || []);
 let jenis = escText(d.jenis || "Masuk");
 let tempat = escText(d.tempat || "Akhwat");
 let catatan = escText(d.catatan || "");
-let local = toLocalDatetime(d.waktu);
+let tanggalEdit = /^\d{4}-\d{2}-\d{2}$/.test(String(d.tanggal || ""))
+  ? String(d.tanggal)
+  : (d.waktu ? toLocalDatetime(d.waktu).slice(0,10) : new Date().toISOString().slice(0,10));
 
 let itemsHTML = (d.items || []).map((i,idx)=>rowItemHTML(key, idx, i, mode)).join("");
 
@@ -1984,8 +1996,8 @@ box.innerHTML = `
 <b style="color:#1e3a8a;font-size:16px">✏️ Edit Transaksi Lengkap</b><br>
 <span style="font-size:12px;color:#64748b">Semua lini bisa diedit: tanggal, jenis, tempat, catatan, nama barang, jumlah/masuk-retur.</span><br><br>
 
-<label style="font-size:12px;font-weight:700;color:#334155">Tanggal & Jam</label>
-<input type="datetime-local" id="tglEdit-${key}" value="${local}" 
+<label style="font-size:12px;font-weight:700;color:#334155">Tanggal Laporan</label>
+<input type="date" id="tglEdit-${key}" value="${tanggalEdit}"
 style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:9px;margin:4px 0 10px"><br>
 
 <label style="font-size:12px;font-weight:700;color:#334155">Jenis</label>
@@ -2093,10 +2105,10 @@ db.ref("jajan/"+key).once("value",snap=>{
 
 let oldData = snap.val() || {};
 let tglInput = document.getElementById("tglEdit-"+key).value;
-let newDate = new Date(tglInput);
+let tanggalValid = /^\d{4}-\d{2}-\d{2}$/.test(tglInput) && !isNaN(new Date(tglInput + "T00:00:00"));
 
-if(isNaN(newDate)){
-  alert("Tanggal salah!");
+if(!tanggalValid){
+  alert("Tanggal laporan salah!");
   return;
 }
 
@@ -2160,7 +2172,10 @@ if(adaItemTidakValid){
 }
 
 let newData = {
-  waktu: newDate.toISOString(),
+  // "tanggal" adalah tanggal laporan yang dipilih pengguna.
+  // "waktu" tetap menyimpan waktu transaksi pertama kali dibuat.
+  tanggal: tglInput,
+  waktu: oldData.waktu || new Date().toISOString(),
   jenis: document.getElementById("jenisEdit-"+key).value,
   tempat: document.getElementById("tempatEdit-"+key).value,
   catatan: document.getElementById("catatanEdit-"+key).value.trim(),
@@ -2171,6 +2186,7 @@ let historyData = {
   waktuEdit: new Date().toISOString(),
   sebelum: {
     waktu: oldData.waktu || "",
+    tanggal: oldData.tanggal || "",
     jenis: oldData.jenis || "",
     tempat: oldData.tempat || "",
     catatan: oldData.catatan || "",
